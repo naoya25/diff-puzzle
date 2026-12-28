@@ -307,40 +307,57 @@ const game = (() => {
     return state.map((_, index) => 240 + (index - (state.length - 1) / 2) * step);
   }
 
-  function drawGrid(level, state) {
+  function drawGrid(level, state, view) {
     const columns = level.columns;
     const rows = state.length / columns;
-    const step = 106;
-    const x = index => 240 + (index % columns - (columns - 1) / 2) * step;
-    const y = index => (rows === 2 ? 157 : 145) + Math.floor(index / columns) * step * (rows === 2 ? 1 : .82);
+    const x = index => 240 + (index % columns - (columns - 1) / 2) * 126;
+    const y = index => (rows === 2 ? 148 : 116) + Math.floor(index / columns) * 96;
     const actions = gridActions(level, state);
-    let content = text(240, 24, '最後に残す数', 16, subdued) + text(240, 62, level.target, 44, copper);
-    state.forEach((value, index) => {
-      const occupied = value >= 0;
-      if (occupied) {
-        content += tile(x(index) - 23, y(index) - 17, 46, 34, '#fff8eb', '#a68567', 5);
-        content += text(x(index), y(index), value, 23);
-      } else {
-        content += '<circle cx="' + x(index) + '" cy="' + y(index) + '" r="2" fill="#a68567"/>';
-      }
-    });
+    const hover = state.map((_, index) =>
+      '#board:has([data-keep="' + index + '"]:is(:hover,:focus-visible)) [data-cell="' + index + '"]' +
+      '{fill:#f2c99d;stroke:#92381f;stroke-width:2}'
+    ).join('');
+    let content = '<style>' + hover + '</style>';
+    content += text(240, 21, '最後に残す数', 14, subdued) + text(240, 55, level.target, 42, copper);
+
     for (const id of actions) {
       const keep = Math.floor(id / state.length);
       const remove = id % state.length;
       const horizontal = y(keep) === y(remove);
-      const cx = (x(keep) * 2 + x(remove)) / 3;
-      const cy = (y(keep) * 2 + y(remove)) / 3;
       const arrow = horizontal ? (x(keep) < x(remove) ? '←' : '→') : (y(keep) < y(remove) ? '↑' : '↓');
       const result = Math.abs(state[keep] - state[remove]);
-      content += '<g data-i="' + id + '" role="button" tabindex="0" aria-label="' +
-        state[keep] + 'と' + state[remove] + 'の差 ' + result + ' を' + arrow + 'に残す">' +
-        tile(cx - 15, cy - 13, 30, 26, '#f9eedc', copper, 4) + text(cx, cy, arrow, 17, copper) + '</g>';
+      const midpointX = (x(keep) + x(remove)) / 2;
+      const midpointY = (y(keep) + y(remove)) / 2;
+      const dx = horizontal ? Math.sign(x(keep) - x(remove)) : 0;
+      const dy = horizontal ? 0 : Math.sign(y(keep) - y(remove));
+      const cx = midpointX + dx * 18;
+      const cy = midpointY + dy * 15;
+      const width = horizontal ? 34 : 35;
+      const height = horizontal ? 34 : 28;
+      content += '<g data-i="' + id + '" data-keep="' + keep + '" role="button" tabindex="0" aria-label="' +
+        state[keep] + 'と' + state[remove] + 'の差を' + ({'←':'左','→':'右','↑':'上','↓':'下'})[arrow] +
+        'に残す。結果は' + result + '">' +
+        tile(cx - width / 2, cy - height / 2, width, height, '#fcf3e3', copper, 6) +
+        text(cx, cy, arrow, 20, copper) + '</g>';
     }
+
+    state.forEach((value, index) => {
+      const cx = x(index), cy = y(index);
+      if (value >= 0) {
+        const result = view.lastMove?.keep === index;
+        content += tile(cx - 23, cy - 17, 46, 34, result ? '#efc39f' : '#fff8eb', result ? copper : '#a68567', 5)
+          .replace('<rect ', '<rect data-cell="' + index + '" ');
+        content += text(cx, cy, value, 24);
+      } else {
+        content += '<rect x="' + (cx - 20) + '" y="' + (cy - 14) + '" width="40" height="28" rx="5" fill="none" stroke="#aa8c71" stroke-dasharray="2 4"/>';
+      }
+    });
+    if (view.lastMove) content += text(240, 348, view.lastMove.equation, 18, copper, 750);
     return content;
   }
 
-  function draw(level, state) {
-    if (level.columns) return drawGrid(level, state);
+  function draw(level, state, view = {}) {
+    if (level.columns) return drawGrid(level, state, view);
     const points = coordinates(state);
     let content = '';
     content += text(240, 37, '最後に残す数', 17, subdued, 500);
@@ -381,6 +398,16 @@ const game = (() => {
     initial: (level) => [...level.values],
     draw,
     move,
+    onMove(level, before, action, view) {
+      if (!level.columns) return;
+      const keep = Math.floor(action / before.length);
+      const remove = action % before.length;
+      const larger = Math.max(before[keep], before[remove]);
+      const smaller = Math.min(before[keep], before[remove]);
+      view.lastMove = {keep, equation: larger + ' − ' + smaller + ' = ' + (larger - smaller)};
+    },
+    prompt: level => level.columns ? '矢印の先に、二枚の差が残ります。' : '',
+
     solved: (level, state) => state.filter(value => value >= 0).length === 1 && state.includes(level.target),
     status(level, state) {
       const remaining = state.filter(value => value >= 0);
@@ -455,7 +482,7 @@ function start(which, tutorial = false, advance = false) {
   el('home').hidden = true;
   el('game').hidden = false;
   el('rule').textContent = game.levelRule?.(level) || game.rule;
-  el('instructions').open = practice || Boolean(level.columns && number === 1);
+  el('instructions').open = practice;
   save();
   draw();
   el('number').focus();
@@ -471,7 +498,9 @@ function draw() {
   el('notice').textContent = notice;
   el('next').textContent = practice ? '練習を終える' : complete ? '次のレベルへ →' : 'スキップ';
   el('next').classList.toggle('primary', complete);
-  el('guide').hidden = !practice;
+  const prompt = !practice && !complete ? game.prompt?.(level) : '';
+  el('guide').hidden = !practice && !prompt;
+  if (!practice) el('guide').textContent = prompt || '';
   if (practice) drawGuide(board, complete);
 }
 function drawGuide(board, complete) {
@@ -510,6 +539,7 @@ function press(index) {
   const updated = game.move(level, state.slice(), index);
   if (JSON.stringify(state) === JSON.stringify(updated)) return;
   const alreadyComplete = game.solved(level, state);
+  game.onMove?.(level, state, index, view);
   history.push(state);
   state = updated;
   notice = '';
@@ -541,6 +571,7 @@ el('clear-close').onclick = () => {
 el('undo').onclick = () => {
   if (!history.length) return;
   state = history.pop();
+  delete view.lastMove;
   notice = '';
   save();
   draw();
