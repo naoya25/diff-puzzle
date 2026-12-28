@@ -101,8 +101,8 @@ dialog::backdrop{background:#121522b8;backdrop-filter:blur(4px)}
   </div>
   <div class="levels" role="group" aria-label="難易度を選ぶ">
     <button data-tier="easy"><strong>初級</strong><span class="detail">一列・5枚</span><small></small></button>
-    <button data-tier="medium"><strong>中級</strong><span class="detail">2×2 → 2×3</span><small></small></button>
-    <button data-tier="hard"><strong>上級</strong><span class="detail">3×3</span><small></small></button>
+    <button data-tier="medium"><strong>中級</strong><span class="detail">枝分かれ・4〜6枚</span><small></small></button>
+    <button data-tier="hard"><strong>上級</strong><span class="detail">輪・6〜8枚</span><small></small></button>
   </div>
   <p id="home-error" role="alert"></p>
 </section>
@@ -147,7 +147,7 @@ const game = (() => {
   }
 
   function move(level, state, index) {
-    if (level?.columns) return gridMove(level, state, index);
+    if (level?.edges) return contract(level, state, index);
     if (!Number.isInteger(index) || index < 0 || index >= state.length - 1) return state;
     const value = Math.abs(state[index] - state[index + 1]);
     return [...state.slice(0, index), value, ...state.slice(index + 2)];
@@ -170,7 +170,7 @@ const game = (() => {
   }
 
   function generate(number, tier, layout) {
-    if (layout !== 'line' && (tier === 'medium' || tier === 'hard')) return generateGrid(number, tier);
+    if (layout !== 'line' && (tier === 'medium' || tier === 'hard')) return generateGraph(number, tier);
     if (number <= 1 && (!tier || tier === 'easy')) {
       return { values: [8, 3, 2, 6, 1], target: 6, path: [2, 1, 0, 0] };
     }
@@ -207,86 +207,85 @@ const game = (() => {
     return { values, target, path };
   }
 
-  function neighbors(level, index, length) {
-    const columns = level.columns;
-    return [
-      ...(index % columns > 0 ? [index - 1] : []),
-      ...(index % columns < columns - 1 ? [index + 1] : []),
-      ...(index >= columns ? [index - columns] : []),
-      ...(index + columns < length ? [index + columns] : []),
-    ];
-  }
+  const valueOf = tile => tile & 31;
+  const membersOf = tile => tile >>> 5;
+  const activeTiles = state => state.filter(tile => tile >= 0);
 
-  function gridActions(level, state) {
-    return state.flatMap((value, keep) => value < 0 ? [] : neighbors(level, keep, state.length)
-      .filter(remove => state[remove] >= 0).map(remove => keep * state.length + remove));
-  }
-
-  function gridMove(level, state, action) {
-    const keep = Math.floor(action / state.length);
-    const remove = action % state.length;
-    if (!Number.isInteger(action) || !(state[keep] >= 0) || !(state[remove] >= 0) ||
-        !neighbors(level, keep, state.length).includes(remove)) return state;
-    const next = [...state];
-    next[keep] = Math.abs(next[keep] - next[remove]);
-    next[remove] = -1;
-    return next;
-  }
-
-  function connected(level, state) {
-    const first = state.findIndex(value => value >= 0);
-    const seen = new Set([first]);
-    for (const index of seen) {
-      for (const neighbor of neighbors(level, index, state.length)) {
-        if (state[neighbor] >= 0) seen.add(neighbor);
+  function graphActions(level, state) {
+    const owners = Array(level.values.length);
+    state.forEach((tile, index) => {
+      if (tile < 0) return;
+      for (let cell = 0; cell < owners.length; cell++) {
+        if (membersOf(tile) & (1 << cell)) owners[cell] = index;
       }
+    });
+    const pairs = new Map();
+    for (const [a, b] of level.edges) {
+      const first = Math.min(owners[a], owners[b]), second = Math.max(owners[a], owners[b]);
+      if (first !== second) pairs.set(first * state.length + second, [first, second]);
     }
-    return seen.size === state.filter(value => value >= 0).length;
+    return pairs;
   }
 
-  function gridTargets(level, state, cache) {
+  function contract(level, state, action) {
+    const pair = graphActions(level, state).get(action);
+    if (!pair) return state;
+    const [first, second] = pair;
+    const a = state[first], b = state[second];
+    const combined = ((membersOf(a) | membersOf(b)) << 5) | Math.abs(valueOf(a) - valueOf(b));
+    return state.map((tile, index) => index === first ? combined : index === second ? -1 : tile);
+  }
+
+  function graphInitial(level) {
+    return level.values.map((value, index) => ((1 << index) << 5) | value);
+  }
+
+  function targetsOfGraph(level, state, cache) {
     const key = state.join(',');
     if (cache.has(key)) return cache.get(key);
+    const remaining = activeTiles(state);
+    if (remaining.length === 1) return new Map([[valueOf(remaining[0]), []]]);
     const targets = new Map();
-    if (state.filter(value => value >= 0).length === 1) targets.set(state.find(value => value >= 0), []);
-    else if (connected(level, state)) {
-      for (const action of gridActions(level, state)) {
-        for (const [target, path] of gridTargets(level, gridMove(level, state, action), cache)) {
-          if (!targets.has(target)) targets.set(target, [action, ...path]);
-        }
+    for (const action of graphActions(level, state).keys()) {
+      for (const [target, path] of targetsOfGraph(level, contract(level, state, action), cache)) {
+        if (!targets.has(target)) targets.set(target, [action, ...path]);
       }
     }
     cache.set(key, targets);
     return targets;
   }
 
-  function chooseGridTarget(level, random) {
-    const cache = new Map();
-    const actions = gridActions(level, level.values);
-    const options = new Map(actions.map(action =>
-      [action, gridTargets(level, gridMove(level, level.values, action), cache)]));
-    const choices = [];
-    for (const [action, targets] of options) {
-      const reverse = (action % level.values.length) * level.values.length + Math.floor(action / level.values.length);
-      for (const [target, path] of targets) {
-        if (target >= 2 && !options.get(reverse).has(target)) choices.push({target, path: [action, ...path]});
-      }
-    }
-    return choices.length ? choices[random(choices.length)] : null;
-  }
-
-  function generateGrid(number, tier) {
-    if (tier === 'medium' && number === 1) return {columns: 2, values: [8, 3, 2, 6], target: 3, path: [1, 8, 11]};
+  function generateGraph(number, tier) {
     const random = randomFor(number + (tier === 'hard' ? 901 : 401));
-    const cells = tier === 'hard' ? 9 : 6;
-    const occupied = tier === 'medium' ? 6 : number < 4 ? 7 : number < 9 ? 8 : 9;
+    const layouts = {
+      branch: {points: [[0,0], [1,0], [2,0], [1,1]], edges: [[0,1], [1,2], [1,3]]},
+      tree: {points: [[0,0], [1,0], [2,0], [0,1], [1,1], [2,1]], edges: [[0,1], [1,2], [0,3], [1,4], [2,5]]},
+      ring: {points: [[0,0], [1,0], [2,0], [0,1], [1,1], [2,1]], edges: [[0,1], [1,2], [0,3], [2,5], [3,4], [4,5]]},
+      loops: {points: [[0,0], [1,0], [2,0], [0,1], [1,1], [2,1], [1,2]], edges: [[0,1], [1,2], [0,3], [1,4], [2,5], [3,4], [4,5], [4,6]]},
+      mesh: {points: [[0,0], [1,0], [2,0], [0,1], [1,1], [2,1], [1,2], [2,2]], edges: [[0,1], [1,2], [0,3], [1,4], [2,5], [3,4], [4,5], [4,6], [5,7], [6,7]]},
+    };
+    const layout = tier === 'medium' ? (number <= 2 ? layouts.branch : layouts.tree)
+      : number <= 2 ? layouts.ring : number <= 6 ? layouts.loops : layouts.mesh;
     for (let attempt = 0; attempt < 30; attempt++) {
-      const values = Array.from({length: cells}, () => 1 + random(12));
-      while (values.filter(value => value >= 0).length > occupied) values[random(cells)] = -1;
-      const level = {columns: 3, values};
-      if (!connected(level, values)) continue;
-      const choice = chooseGridTarget(level, random);
-      if (choice) return {...level, ...choice};
+      const values = layout.points.map(() => 1 + random(12));
+      const level = {...layout, values};
+      const initial = graphInitial(level);
+      const actions = graphActions(level, initial);
+      const cache = new Map();
+      const candidates = new Map();
+      for (const action of actions.keys()) {
+        const after = contract(level, initial, action);
+        for (const [target, path] of targetsOfGraph(level, after, cache)) {
+          const candidate = candidates.get(target) ?? {count: 0, path: [action, ...path]};
+          candidate.count++;
+          candidates.set(target, candidate);
+        }
+      }
+      const choices = [...candidates].filter(([target, candidate]) => target >= 2 && candidate.count < actions.size);
+      if (choices.length) {
+        const [target, {path}] = choices[random(choices.length)];
+        return {...level, target, path};
+      }
     }
     throw Error('盤面を生成できませんでした');
   }
@@ -307,57 +306,59 @@ const game = (() => {
     return state.map((_, index) => 240 + (index - (state.length - 1) / 2) * step);
   }
 
-  function drawGrid(level, state, view) {
-    const columns = level.columns;
-    const rows = state.length / columns;
-    const x = index => 240 + (index % columns - (columns - 1) / 2) * 126;
-    const y = index => (rows === 2 ? 148 : 116) + Math.floor(index / columns) * 96;
-    const actions = gridActions(level, state);
-    const hover = state.map((_, index) =>
-      '#board:has([data-keep="' + index + '"]:is(:hover,:focus-visible)) [data-cell="' + index + '"]' +
-      '{fill:#f2c99d;stroke:#92381f;stroke-width:2}'
-    ).join('');
-    let content = '<style>' + hover + '</style>';
-    content += text(240, 21, '最後に残す数', 14, subdued) + text(240, 55, level.target, 42, copper);
-
-    for (const id of actions) {
-      const keep = Math.floor(id / state.length);
-      const remove = id % state.length;
-      const horizontal = y(keep) === y(remove);
-      const arrow = horizontal ? (x(keep) < x(remove) ? '←' : '→') : (y(keep) < y(remove) ? '↑' : '↓');
-      const result = Math.abs(state[keep] - state[remove]);
-      const midpointX = (x(keep) + x(remove)) / 2;
-      const midpointY = (y(keep) + y(remove)) / 2;
-      const dx = horizontal ? Math.sign(x(keep) - x(remove)) : 0;
-      const dy = horizontal ? 0 : Math.sign(y(keep) - y(remove));
-      const cx = midpointX + dx * 18;
-      const cy = midpointY + dy * 15;
-      const width = horizontal ? 34 : 35;
-      const height = horizontal ? 34 : 28;
-      content += '<g data-i="' + id + '" data-keep="' + keep + '" role="button" tabindex="0" aria-label="' +
-        state[keep] + 'と' + state[remove] + 'の差を' + ({'←':'左','→':'右','↑':'上','↓':'下'})[arrow] +
-        'に残す。結果は' + result + '">' +
-        tile(cx - width / 2, cy - height / 2, width, height, '#fcf3e3', copper, 6) +
-        text(cx, cy, arrow, 20, copper) + '</g>';
-    }
-
-    state.forEach((value, index) => {
-      const cx = x(index), cy = y(index);
-      if (value >= 0) {
-        const result = view.lastMove?.keep === index;
-        content += tile(cx - 23, cy - 17, 46, 34, result ? '#efc39f' : '#fff8eb', result ? copper : '#a68567', 5)
-          .replace('<rect ', '<rect data-cell="' + index + '" ');
-        content += text(cx, cy, value, 24);
-      } else {
-        content += '<rect x="' + (cx - 20) + '" y="' + (cy - 14) + '" width="40" height="28" rx="5" fill="none" stroke="#aa8c71" stroke-dasharray="2 4"/>';
-      }
+  function graphPositions(level, state) {
+    const width = Math.max(...level.points.map(([x]) => x));
+    const height = Math.max(...level.points.map(([, y]) => y));
+    const positions = state.map(tile => {
+      if (tile < 0) return null;
+      const points = level.points.filter((_, index) => membersOf(tile) & (1 << index));
+      const average = axis => points.reduce((sum, point) => sum + point[axis], 0) / points.length;
+      return [240 + (average(0) - width / 2) * 122, 213 + (average(1) - height / 2) * 88];
     });
-    if (view.lastMove) content += text(240, 348, view.lastMove.equation, 18, copper, 750);
-    return content;
+    for (let pass = 0; pass < 7; pass++) {
+      positions.forEach((a, i) => {
+        if (!a) return;
+        positions.slice(i + 1).forEach(b => {
+          if (!b) return;
+          const dx = a[0] - b[0], dy = a[1] - b[1];
+          const distance = Math.hypot(dx, dy);
+          if (distance >= 72) return;
+          const adjust = (72 - distance) / 2;
+          const vx = distance ? dx / distance : 1, vy = distance ? dy / distance : 0;
+          a[0] += vx * adjust; a[1] += vy * adjust;
+          b[0] -= vx * adjust; b[1] -= vy * adjust;
+        });
+      });
+    }
+    return positions;
+  }
+
+  function drawGraph(level, state, view) {
+    const positions = graphPositions(level, state);
+    const actions = graphActions(level, state);
+    let lines = '', controls = '', nodes = '';
+    for (const [id, [a,b]] of actions) {
+      const [x1,y1] = positions[a], [x2,y2] = positions[b];
+      const x = (x1+x2)/2, y = (y1+y2)/2;
+      const first = valueOf(state[a]), second = valueOf(state[b]);
+      lines += '<path d="M '+x1+' '+y1+' L '+x2+' '+y2+'" stroke="#a68567" stroke-width="2"/>';
+      controls += '<g data-i="'+id+'" role="button" tabindex="0" aria-label="'+first+'と'+second+
+        'を一枚にする。差は'+Math.abs(first-second)+'"><circle cx="'+x+'" cy="'+y+
+        '" r="22" fill="#fcf3e3" stroke="'+copper+'"/>'+text(x,y,'−',27,copper)+'</g>';
+    }
+    positions.forEach((position, index) => {
+      if (!position) return;
+      const [x,y] = position;
+      const result = view.lastMove?.keep === index;
+      nodes += tile(x-21,y-17,42,34,result ? '#efc39f' : '#fff8eb',result ? copper : '#a68567',5) +
+        text(x,y,valueOf(state[index]),23);
+    });
+    return text(240,24,'最後に残す数',14,subdued) + text(240,59,level.target,42,copper) +
+      lines + nodes + controls + (view.lastMove ? text(240,346,view.lastMove.equation,18,copper,750) : '');
   }
 
   function draw(level, state, view = {}) {
-    if (level.columns) return drawGrid(level, state, view);
+    if (level.edges) return drawGraph(level, state, view);
     const points = coordinates(state);
     let content = '';
     content += text(240, 37, '最後に残す数', 17, subdued, 500);
@@ -391,30 +392,32 @@ const game = (() => {
     subtitle: '隣り合う二枚を畳んで、目標の数を残す',
     tutorial: '2と6の間の「−」を押します。二枚が差の4、一枚に変わります。',
     rule: '数字の間の「−」を押すと、二枚がその差の一枚になります。最後の一枚を目標の数にすれば完成です。',
-    levelRule: level => level.columns
-      ? '上下左右に隣り合う札の間の矢印を押します。差が矢印の先に残り、もう一枚は消えます。空きマスを挟む札は畳めません。'
+    levelRule: level => level.edges
+      ? '線の「−」を押すと、二枚が差の一枚になります。どちらかにつながっていた札は、新しい一枚につながります。'
       : null,
     generate,
-    initial: (level) => [...level.values],
+    initial: level => level.edges ? graphInitial(level) : [...level.values],
     draw,
     move,
     onMove(level, before, action, view) {
-      if (!level.columns) return;
-      const keep = Math.floor(action / before.length);
-      const remove = action % before.length;
-      const larger = Math.max(before[keep], before[remove]);
-      const smaller = Math.min(before[keep], before[remove]);
+      if (!level.edges) return;
+      const [keep, remove] = graphActions(level, before).get(action);
+      const larger = Math.max(valueOf(before[keep]), valueOf(before[remove]));
+      const smaller = Math.min(valueOf(before[keep]), valueOf(before[remove]));
       view.lastMove = {keep, equation: larger + ' − ' + smaller + ' = ' + (larger - smaller)};
     },
-    prompt: level => level.columns ? '矢印の先に、二枚の差が残ります。' : '',
-
-    solved: (level, state) => state.filter(value => value >= 0).length === 1 && state.includes(level.target),
+    prompt: level => level.edges ? '線の「−」で、つながった二枚を畳む。' : '',
+    solved(level, state) {
+      const remaining = activeTiles(state);
+      return remaining.length === 1 &&
+        (level.edges ? valueOf(remaining[0]) : remaining[0]) === level.target;
+    },
     status(level, state) {
-      const remaining = state.filter(value => value >= 0);
-      if (remaining.length === 1 && remaining[0] !== level.target) {
-        return '残った数は ' + remaining[0] + '。一手戻して別の組を選べます。';
+      const remaining = activeTiles(state);
+      if (remaining.length === 1) {
+        const value = level.edges ? valueOf(remaining[0]) : remaining[0];
+        if (value !== level.target) return '残った数は ' + value + '。一手戻して別の組を選べます。';
       }
-      if (level.columns && !connected(level, state)) return '札が離れました。一手戻すと、別のつなぎ方を試せます。';
       return '';
     },
   };
@@ -435,7 +438,7 @@ let number = 1, level, state, history, view, tier, practice, notice;
 
 function save() {
   if (practice) return;
-  records[tier] = {number, state, history, layout: level.columns ? 'grid' : 'line', cleared: game.solved(level, state)};
+  records[tier] = {number, state, history, layout: level.points && level.edges ? 'graph' : 'line', cleared: game.solved(level, state)};
   activeTier = tier;
   try {
     localStorage.setItem(storageKey + '-stages', JSON.stringify({records, activeTier}));
@@ -474,10 +477,11 @@ function start(which, tutorial = false, advance = false) {
   practice = tutorial;
   number = nextNumber;
   level = nextLevel;
-  state = record && !advance ? record.state : game.initial(level);
-  history = record && !advance ? record.history ?? [] : [];
+  const canResume = record && !advance && record.layout !== 'grid';
+  state = canResume ? record.state : game.initial(level);
+  history = canResume ? record.history ?? [] : [];
   view = {};
-  notice = '';
+  notice = record?.layout === 'grid' && !advance ? 'ルールが変わったため、この問題は最初から始まります。' : '';
   el('home-error').textContent = '';
   el('home').hidden = true;
   el('game').hidden = false;
