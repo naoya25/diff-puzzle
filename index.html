@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>差のこし</title>
+<style>
+:root{--ink:#1d302a;--muted:#4b5d54;--accent:#00685e;--canvas:#fbfaf5;--page:#e1e8dd;--stroke:#939f92;--primary-ink:#fff;--serif:"Hiragino Mincho ProN","Yu Mincho",serif}
+*{box-sizing:border-box}
+html{background:#e1e8dd}
+body{margin:0;color:var(--ink);font:16px/1.55 "Hiragino Sans",system-ui,sans-serif;background:var(--page);min-height:100vh}
+body[data-game="diff"]{--ink:#36251e;--muted:#6d5040;--accent:#92381f;--canvas:#f1e2cb;--page:#efe5d5;--stroke:#a78a6c}
+body[data-game="radar"]{color-scheme:dark;--ink:#f9efdc;--muted:#c8c9dd;--accent:#f7ce86;--canvas:#171b37;--page:#101329;--stroke:#7981ab;--primary-ink:#251c12}
+main{width:min(660px,94%);margin:auto;padding:clamp(12px,3vh,32px) 0 24px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 2px 8px}
+h1{font:700 clamp(24px,4vw,39px)/1.15 var(--serif);letter-spacing:.07em;margin:0}
+#number{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.85rem}
+.play{background:var(--canvas);border:1px solid var(--stroke);border-radius:14px;overflow:hidden}
+svg{display:block;width:100%;aspect-ratio:4/3;max-height:59vh;touch-action:manipulation}
+[data-i]{cursor:pointer}
+[data-i]:hover{filter:brightness(1.14)}
+[data-i]:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button{background:transparent;color:inherit;border:1px solid var(--stroke);border-radius:7px;cursor:pointer;min-height:42px;padding:6px 12px;font:inherit;font-size:.88rem}
+button:hover:enabled{box-shadow:inset 0 0 0 1px currentColor}
+button:disabled{opacity:.42;cursor:default}
+.primary{background:var(--accent);color:var(--primary-ink);border-color:var(--accent);font-weight:700}
+#next:not(.primary){margin-inline-start:auto}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:9px 12px;border-top:1px solid color-mix(in srgb,var(--stroke),transparent 36%)}
+.feedback{margin:5px 12px;color:var(--accent);font-weight:700}
+.feedback p{margin:3px 0}
+.feedback:has(p:empty):has(#notice:empty):not(:has(#status:not(:empty))){display:none}
+details{margin:10px 4px;color:var(--muted);font-size:.88rem}
+summary{cursor:pointer;padding:4px 0;width:max-content}
+details p{max-width:55ch;margin:4px 0}
+#save{font-size:.82rem;margin:5px 12px;color:var(--muted)}
+[hidden]{display:none!important}
+@media(max-width:540px){svg{max-height:none}.toolbar{padding:7px;gap:5px}button{padding-inline:8px}.play{border-radius:11px}}
+
+.play{background:transparent;border:0;border-radius:0;overflow:visible}
+.toolbar{padding-inline:0}
+#board{overflow:visible}
+.feedback:has(#status:empty):has(#notice:empty){display:none}
+
+.home{padding:clamp(18px,6vh,54px) 0 10px}
+.home h1{font-size:clamp(47px,9vw,92px);margin:0;letter-spacing:.045em}
+.home .intro{color:var(--muted);margin:9px 0 22px}
+.intro-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.home button{min-height:46px}
+.tutorial{padding-inline:18px}
+.home-art{margin:0 0 26px;min-height:154px;padding:20px 0;display:flex;align-items:center;justify-content:center;isolation:isolate;border-block:1px solid var(--stroke);background:linear-gradient(115deg,var(--canvas),transparent)}
+.home-art span{font:700 clamp(20px,6vw,36px)/1 system-ui,sans-serif;text-align:center}
+.flow-node{display:grid;place-content:center;width:58px;height:58px;border:2px solid var(--accent);border-radius:50%;background:var(--canvas);color:var(--accent)}
+.flow-node.square{border-radius:8px;background:var(--accent);color:var(--primary-ink)}
+.flow-line{width:clamp(34px,11vw,82px);height:4px;background:var(--accent);position:relative}
+.flow-line::after{content:"";position:absolute;top:50%;left:50%;width:11px;height:11px;border:2px solid var(--accent);border-radius:50%;background:var(--canvas);transform:translate(-50%,-50%)}
+.flow-line.open{height:0;border-top:2px dashed var(--stroke);background:none}
+.flow-node.square:last-child{background:var(--canvas);color:var(--ink);border-color:var(--stroke)}
+.home-art .paper{padding:14px 11px;border:1px solid var(--stroke);border-radius:4px;background:#fff9ef;min-width:49px;color:var(--ink)}
+.home-art .symbol{padding:0 clamp(8px,2.5vw,17px);color:var(--accent)}
+.home-art .result{background:var(--accent);color:var(--primary-ink)}
+.home-art .garden{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;max-width:100%}
+.garden span{display:grid;place-content:center;width:clamp(29px,10vw,63px);height:clamp(28px,8vw,50px);background:#202648;border:1px solid #59618a;border-radius:4px;color:var(--accent);font-size:clamp(15px,4vw,23px)}
+.garden .observatory{background:#3d4c79;color:#fff6df}
+.levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:20px;gap:8px}
+.levels button{position:relative;text-align:left;padding:10px 12px;display:grid;gap:2px;background:var(--canvas)}
+.levels button::after{content:"›";position:absolute;right:8px;top:10px;color:var(--muted)}
+.levels strong{font-size:1.18rem;font-family:var(--serif)}
+.levels small{color:var(--muted);font-size:.76rem}
+.levels .playing{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.levels .detail{font-size:.76rem;color:var(--muted);padding-right:6px}
+#game header{margin:0 0 8px}
+#game .top-title{font-family:var(--serif);font-weight:700}
+#game header aside{text-align:right}
+#game header aside span{display:block}
+#guide{min-height:2.6em}
+#clear-mark{position:relative;color:var(--accent);font-size:34px;line-height:1} #clear-mark:empty{display:none}
+@media(max-width:390px){.levels button{padding:7px 5px}.levels button::after{display:none}.levels .detail{padding:0}}
+.back{border-color:transparent;padding-left:0}
+#game header{align-items:center;border-bottom:1px solid var(--stroke)}
+#guide{padding:9px 12px;margin:5px 0;color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent);border-radius:5px}
+#home-title:focus,#number:focus{outline:none}
+.guide-target>rect,.guide-target>circle:last-child{stroke:var(--accent);stroke-width:4}
+[data-game="water"] .guide-target>circle:last-child{fill:#c0e6d8}
+[data-game="diff"] .guide-target>rect{fill:#f4cab0}
+[data-game="radar"] .guide-target>rect{fill:#4d537f}
+dialog{position:fixed;inset:0;width:min(390px,92vw);max-height:90vh;padding:40px 20px 27px;text-align:center;color:var(--ink);background:var(--canvas);border:1px solid var(--accent);border-radius:16px;overflow:hidden}
+dialog::backdrop{background:#121522b8;backdrop-filter:blur(4px)}
+#clear[open] h2{font:800 clamp(44px,11vw,78px)/1.1 var(--serif);color:var(--accent);margin:5px 0 24px;position:relative;animation:clear-pop .48s ease-out both}
+#clear-caption{position:relative;margin:8px;color:var(--muted)}
+.clear-actions{position:relative;display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.burst{position:absolute;pointer-events:none;top:-45%;width:100%;height:180%;left:0;background:repeating-conic-gradient(from 15deg,transparent 0deg 19deg,color-mix(in srgb,var(--accent) 24%,transparent) 20deg 23deg,transparent 24deg 40deg);mask-image:radial-gradient(transparent 13%,black 45%,transparent 70%);animation:burst .75s ease-out both}
+@keyframes clear-pop{from{transform:translateY(10px) scale(.62);opacity:0}to{transform:none;opacity:1}}
+@keyframes burst{from{transform:rotate(-23deg) scale(.5);opacity:0}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){#clear[open] h2,.burst{animation:none}}
+</style></head>
+<body data-game="diff"><main>
+<section id="home" class="home">
+  <h1 id="home-title" tabindex="-1">差のこし</h1>
+  <p class="intro">隣り合う二枚を、差の一枚に。</p>
+  <div class="home-art" aria-hidden="true"><span class="paper">6</span><span class="symbol">−</span><span class="paper">2</span><span class="symbol">→</span><span class="paper result">4</span></div>
+  <div class="intro-row">
+    <button id="resume" class="primary" hidden>続きを遊ぶ</button>
+    <button id="tutorial" class="tutorial">練習する <span aria-hidden="true">↗</span></button>
+  </div>
+  <div class="levels" role="group" aria-label="難易度を選ぶ">
+    <button data-tier="easy"><strong>初級</strong><span class="detail">5枚</span><small></small></button>
+    <button data-tier="medium"><strong>中級</strong><span class="detail">6枚</span><small></small></button>
+    <button data-tier="hard"><strong>上級</strong><span class="detail">7枚</span><small></small></button>
+  </div>
+  <p id="home-error" role="alert"></p>
+</section>
+<section id="game" hidden>
+  <header><button id="back" class="back">‹ ホーム</button><aside><span class="top-title">差のこし</span><span id="number" tabindex="-1"></span></aside></header>
+  <p id="guide" aria-live="polite" hidden></p>
+  <section class="play" aria-label="差のこしを遊ぶ">
+    <svg id="board" viewBox="0 0 480 360" role="group" aria-label="差のこしの操作盤"><title>差のこしの操作盤</title></svg>
+    <div class="feedback"><p id="status" role="status"></p><p id="notice" role="status"></p></div>
+    <div class="toolbar">
+      <button id="undo" title="まだ操作していません">一手戻す</button><button id="reset">やり直す</button><button id="next">次の問題 →</button>
+    </div>
+    <p id="save" hidden>このブラウザでは、ページを閉じるまで途中の盤面を保持します。</p>
+  </section>
+  <details id="instructions"><summary>遊び方</summary><p id="rule"></p></details>
+</section>
+<dialog id="clear" aria-labelledby="clear-title">
+  <div class="burst" aria-hidden="true"></div><div id="clear-mark" aria-hidden="true"></div>
+  <p id="clear-caption"></p><h2 id="clear-title">クリア！</h2>
+  <div class="clear-actions"><button id="clear-next" class="primary" autofocus>次のレベルへ →</button><button id="clear-close">盤面を見る</button></div>
+</dialog>
+<dialog id="skip" aria-labelledby="skip-title">
+  <h2 id="skip-title">次の問題へ進みますか？</h2>
+  <p>今の問題の途中経過は破棄されます。</p>
+  <div class="clear-actions"><button id="skip-cancel" class="primary" autofocus>今の問題に戻る</button><button id="skip-confirm">スキップする</button></div>
+</dialog>
+</main>
+<script>const storageKey='solo-puzzles-v1-diff';
+const game = (() => {
+  const ivory = '#3a2720';
+  const copper = '#ad492d';
+  const subdued = '#6d5040';
+
+  function randomFor(number) {
+    let seed = number >>> 0;
+    return (limit) => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let mixed = Math.imul(seed ^ (seed >>> 15), seed | 1);
+      mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+      return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
+    };
+  }
+
+  function move(level, state, index) {
+    if (!Number.isInteger(index) || index < 0 || index >= state.length - 1) return state;
+    const value = Math.abs(state[index] - state[index + 1]);
+    return [...state.slice(0, index), value, ...state.slice(index + 2)];
+  }
+
+  function findTargets(values, cache) {
+    if (values.length === 1) return new Map([[values[0], []]]);
+    const key = values.join(',');
+    if (cache.has(key)) return cache.get(key);
+
+    const targets = new Map();
+    for (let index = 0; index < values.length - 1; index++) {
+      const after = move(null, values, index);
+      for (const [target, path] of findTargets(after, cache)) {
+        if (!targets.has(target)) targets.set(target, [index, ...path]);
+      }
+    }
+    cache.set(key, targets);
+    return targets;
+  }
+
+  function generate(number, tier) {
+    if (number <= 1 && (!tier || tier === 'easy')) {
+      return { values: [8, 3, 2, 6, 1], target: 6, path: [2, 1, 0, 0] };
+    }
+
+    const random = randomFor(number);
+    const size = ({easy: 5, medium: 6, hard: 7})[tier] ?? (number < 5 ? 5 : number < 12 ? 6 : 7);
+    const ceiling = size === 5 ? 9 : 12;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const values = Array.from({ length: size }, () => 1 + random(ceiling));
+      if (new Set(values).size < 4) continue;
+
+      const cache = new Map();
+      const firstMoves = new Map();
+      for (let index = 0; index < size - 1; index++) {
+        for (const [target, path] of findTargets(move(null, values, index), cache)) {
+          const record = firstMoves.get(target) ?? { count: 0, path: [index, ...path] };
+          record.count++;
+          firstMoves.set(target, record);
+        }
+      }
+
+      const targets = [...firstMoves].filter(([value, entry]) =>
+        value >= 2 && entry.count <= size - 3
+      );
+      if (targets.length) {
+        const [target, entry] = targets[random(targets.length)];
+        return { values, target, path: entry.path };
+      }
+    }
+
+    const values = Array.from({ length: size }, () => 1 + random(ceiling));
+    const targets = [...findTargets(values, new Map())];
+    const [target, path] = targets[random(targets.length)];
+    return { values, target, path };
+  }
+
+  function text(x, y, value, size, fill = ivory, weight = 650) {
+    return '<text x="' + x + '" y="' + y + '" fill="' + fill + '" font-size="' + size +
+      '" font-weight="' + weight + '" font-family="system-ui,sans-serif" ' +
+      'text-anchor="middle" dominant-baseline="central" pointer-events="none">' + value + '</text>';
+  }
+
+  function tile(x, y, width, height, fill, stroke, radius = 3) {
+    return '<rect x="' + x + '" y="' + y + '" width="' + width + '" height="' + height +
+      '" rx="' + radius + '" fill="' + fill + '" stroke="' + stroke + '"/>';
+  }
+
+  function coordinates(state) {
+    const step = Math.min(82, 414 / Math.max(state.length - 1, 1));
+    return state.map((_, index) => 240 + (index - (state.length - 1) / 2) * step);
+  }
+
+  function draw(level, state) {
+    const points = coordinates(state);
+    let content = '';
+    content += text(240, 37, '最後に残す数', 17, subdued, 500);
+    content += text(240, 82, level.target, 55, copper);
+
+    for (let index = 0; index < state.length; index++) {
+      const x = points[index];
+      content += tile(x - 24, 156, 48, 66, '#fff8eb', '#a68567');
+      content += text(x, 188, state[index], 29, ivory);
+    }
+
+    for (let index = 0; index < state.length - 1; index++) {
+      const x = (points[index] + points[index + 1]) / 2;
+      content += '<g data-i="' + index + '" role="button" tabindex="0" aria-label="' +
+        state[index] + 'と' + state[index + 1] + 'の差を残す">' +
+        '<path d="M ' + points[index] + ' 226 V 233 H ' + points[index + 1] +
+        ' V 226 M ' + x + ' 233 V 245" fill="none" stroke="' + '#9e795d' + '"/>' +
+        tile(x - 24, 245, 48, 49, '#f9eedc', copper) +
+        text(x, 269, '−', 26, copper) + '</g>';
+    }
+
+    if (state.length === 1) {
+      content += text(240, 268, state[0] === level.target ? '目標に到着' : '一手戻して組を選び直す', 19, copper);
+    }
+    content += text(240, 335, '残り ' + state.length + ' 枚', 16, subdued, 500);
+    return content;
+  }
+
+  return {
+    name: '差のこし',
+    subtitle: '隣り合う二枚を畳んで、目標の数を残す',
+    tutorial: '2と6の間の「−」を押します。二枚が差の4、一枚に変わります。',
+    rule: '数字の間の「−」を押すと、二枚がその差の一枚になります。最後の一枚を目標の数にすれば完成です。',
+    generate,
+    initial: (level) => [...level.values],
+    draw,
+    move,
+    solved: (level, state) => state.length === 1 && state[0] === level.target,
+    status: (level, state) => state.length === 1 && state[0] !== level.target
+      ? '最後に残った数は ' + state[0] + '。一手戻して別の組を選べます。'
+      : '',
+  };
+})();
+
+const el = id => document.getElementById(id);
+const tiers = {easy: '初級', medium: '中級', hard: '上級', legacy: '以前の問題'};
+let records = {};
+let activeTier = 'easy';
+try {
+  const stored = JSON.parse(localStorage.getItem(storageKey + '-stages'));
+  const previous = JSON.parse(localStorage.getItem(storageKey));
+  records = stored?.records ?? (previous ? {legacy: previous} : {});
+  if (tiers[stored?.activeTier]) activeTier = stored.activeTier;
+  else if (records.legacy) activeTier = 'legacy';
+} catch {}
+let number = 1, level, state, history, view, tier, practice, notice;
+
+function save() {
+  if (practice) return;
+  records[tier] = {number, state, history, cleared: game.solved(level, state)};
+  activeTier = tier;
+  try {
+    localStorage.setItem(storageKey + '-stages', JSON.stringify({records, activeTier}));
+    el('save').hidden = true;
+  } catch {
+    el('save').hidden = false;
+  }
+}
+function home() {
+  el('home').hidden = false;
+  el('game').hidden = true;
+  const resume = records[activeTier];
+  el('resume').hidden = !resume;
+  if (resume) el('resume').textContent = tiers[activeTier] + '・レベル ' + (resume.number + Number(Boolean(resume.cleared))) + (resume.cleared ? ' へ →' : ' を続ける →');
+  for (const button of document.querySelectorAll('[data-tier]')) {
+    const progress = records[button.dataset.tier];
+    button.querySelector('small').textContent = 'レベル ' + (progress ? progress.number + Number(Boolean(progress.cleared)) : 1);
+    button.classList.toggle('playing', Boolean(resume) && button.dataset.tier === activeTier);
+  }
+  el('home-title').focus();
+}
+function start(which, tutorial = false, advance = false) {
+  const record = tutorial ? null : records[which];
+  const nextNumber = (record?.number ?? 1) + Number(advance);
+  let nextLevel;
+  try { nextLevel = game.generate(nextNumber, which === 'legacy' ? undefined : which); }
+  catch {
+    if (el('game').hidden) el('home-error').textContent = '問題を作れませんでした。もう一度お試しください。';
+    else {
+      notice = '問題を作れませんでした。もう一度お試しください。';
+      draw();
+    }
+    return;
+  }
+  tier = which;
+  practice = tutorial;
+  number = nextNumber;
+  level = nextLevel;
+  state = record && !advance ? record.state : game.initial(level);
+  history = record && !advance ? record.history ?? [] : [];
+  view = {};
+  notice = '';
+  el('home-error').textContent = '';
+  el('home').hidden = true;
+  el('game').hidden = false;
+  el('instructions').open = practice;
+  save();
+  draw();
+  el('number').focus();
+}
+function draw() {
+  const board = el('board');
+  board.innerHTML = '<title>' + game.name + 'の操作盤</title>' + game.draw(level, state, view);
+  el('number').textContent = practice ? '練習' : tiers[tier] + ' / レベル ' + number;
+  el('undo').disabled = !history.length;
+  el('undo').title = history.length ? '' : 'まだ操作していません';
+  const complete = game.solved(level, state);
+  el('status').textContent = complete ? 'クリア！' : game.status?.(level, state, view) || '';
+  el('notice').textContent = notice;
+  el('next').textContent = practice ? '練習を終える' : complete ? '次のレベルへ →' : 'スキップ';
+  el('next').classList.toggle('primary', complete);
+  el('guide').hidden = !practice;
+  if (practice) drawGuide(board, complete);
+}
+function drawGuide(board, complete) {
+  if (complete) {
+    el('guide').textContent = '練習クリア。ホームから難易度を選べます。';
+    return;
+  }
+  const states = [game.initial(level)];
+  for (const index of level.path) states.push(game.move(level, states.at(-1), index));
+  const step = states.findIndex(candidate => JSON.stringify(candidate) === JSON.stringify(state));
+  if (step === -1) {
+    el('guide').textContent = '別の手を試しています。一手戻すと、案内の手順に戻れます。';
+    return;
+  }
+  const index = level.path[step];
+  const control = board.querySelector('[data-i="' + index + '"]');
+  control?.classList.add('guide-target');
+  const advice = step === 0 ? game.tutorial : game.name === '差のこし'
+    ? state[index] + 'と' + state[index+1] + 'の間の「−」を押します。'
+    : game.name === '水分け'
+      ? '次に、強調した線をつなぎます。丸の残り数を見てください。'
+      : '強調したマスにもう一灯。観測所の数字と、表示された距離の差がそろいます。';
+  el('guide').textContent = (step + 1) + ' / ' + level.path.length + '　' + advice;
+}
+function showClear() {
+  el('clear-caption').textContent = practice ? '練習問題' : tiers[tier] + '・レベル ' + number;
+  el('clear-next').textContent = practice ? 'ホームへ' : '次のレベルへ →';
+  el('clear-mark').textContent = ({'水分け':'●—●—●','差のこし':'〈 ' + level.target + ' 〉','遠雷の庭':'✦　✦'})[game.name];
+  el('clear').showModal();
+}
+function press(index) {
+  if (game.inspect?.(level, state, index, view)) {
+    draw();
+    return;
+  }
+  const updated = game.move(level, state.slice(), index);
+  if (JSON.stringify(state) === JSON.stringify(updated)) return;
+  const alreadyComplete = game.solved(level, state);
+  history.push(state);
+  state = updated;
+  notice = '';
+  save();
+  draw();
+  if (!alreadyComplete && game.solved(level, state)) showClear();
+}
+el('board').onclick = event => {
+  const target = event.target.closest('[data-i]');
+  if (target) press(Number(target.dataset.i));
+};
+el('board').onkeydown = event => {
+  const target = event.target.closest('[data-i]');
+  if (!target || !['Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  const index = Number(target.dataset.i);
+  press(index);
+  if (!el('clear').open) (el('board').querySelector('[data-i="' + index + '"]') || el('undo')).focus();
+};
+el('clear-next').onclick = () => {
+  el('clear').close();
+  if (practice) home();
+  else start(tier, false, true);
+};
+el('clear-close').onclick = () => {
+  el('clear').close();
+  el('next').focus();
+};
+el('undo').onclick = () => {
+  if (!history.length) return;
+  state = history.pop();
+  notice = '';
+  save();
+  draw();
+};
+el('reset').onclick = () => {
+  state = game.initial(level);
+  history = [];
+  view = {};
+  notice = '';
+  save();
+  draw();
+};
+el('next').onclick = () => {
+  if (practice) home();
+  else if (history.length && !game.solved(level, state)) el('skip').showModal();
+  else start(tier, false, true);
+};
+el('skip-cancel').onclick = () => el('skip').close();
+el('skip-confirm').onclick = () => {
+  el('skip').close();
+  start(tier, false, true);
+};
+el('back').onclick = home;
+el('tutorial').onclick = () => start('easy', true);
+el('resume').onclick = () => start(activeTier, false, Boolean(records[activeTier]?.cleared));
+for (const button of document.querySelectorAll('[data-tier]')) button.onclick = () => start(button.dataset.tier, false, Boolean(records[button.dataset.tier]?.cleared));
+el('rule').textContent = game.rule;
+home();
+
+</script></body></html>
